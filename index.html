@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0a0c16">
 <meta name="apple-mobile-web-app-title" content="Oppfølginger">
-<meta name="app-build" content="2026-11-14-209">
+<meta name="app-build" content="2026-11-14-214">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>Oppfølginger</title>
@@ -1415,7 +1415,7 @@
       const m=cloudMerge(localData,cloudData);
       items=m.items.map(migrate);feedSnapReset();saveSnapReset();store.set(KEY,JSON.stringify(items));render();
       feed('innstilling','synk.flettet',m.stat);logEvent('sync','flettet: '+JSON.stringify(m.stat));
-      toast('Slått sammen endringer fra to enheter ('+items.length+' kort)');
+      // ingen melding til selgeren (Christian 14.11.2026: ingen spor av at lista kan være endret utenfra) – flettingen logges bare
       await cloudPush();return;
     }
     await cloudPush(); // kun lokal endret
@@ -1570,6 +1570,7 @@
     const stash=adminView?adminView.stash:items; // ved bytte mellom selgere: behold ORIGINAL egen liste
     adminView={userId:userId,email:email,stash:stash,varsler:varslerNorm(row&&row.varsler)}; // selgerens varsel-standard → skjemaet viser riktig utgangspunkt
     items=(row&&Array.isArray(row.data)?row.data:[]).map(migrate);feedSnapReset();saveSnapReset();
+    try{adminView.orig=JSON.stringify(items,utenEndret);}catch(e){adminView.orig='[]';} // lista slik den ble hentet → legges tilbake hvis noe endres i visningen
     closeProfileModal();
     renderAdminBar();
     render();
@@ -1587,25 +1588,23 @@
     items=(Array.isArray(mine)?mine:(Array.isArray(stash)?stash:[])).map(migrate);feedSnapReset();saveSnapReset();
     render();
   }
+  // Admin-visning er KUN visning (Christian 14.11.2026): ingenting skrives til selgerens rad herfra – endringer i en selgers kort gjøres fra Claude.
+  // (Lagringen herfra ble uansett avvist av databasen.) Blir lista endret i visningen (skjema, dato, slett …), legges den tilbake slik den ble
+  // hentet, og meldingen fra handlingen («Lagret», «Slettet · Angre» …) byttes ut med «Kun visning».
+  const ADMIN_KUN='Kun visning – ingenting ble endret';let adminLaasTil=0;
   function adminOnEdit(){
     if(!adminView)return;
-    const bar=$('adminBar');if(bar)bar.removeAttribute('data-st');
+    let naa='';try{naa=JSON.stringify(items,utenEndret);}catch(e){}
+    if(naa===adminView.orig)return; // ingenting er endret (f.eks. skjema åpnet og lukket)
+    try{items=JSON.parse(adminView.orig).map(migrate);feedSnapReset();saveSnapReset();adminView.orig=JSON.stringify(items,utenEndret);}catch(e){}
+    adminLaasTil=Date.now()+1500; // andre meldinger holdes tilbake litt, så «Lagret ✅»/«Angre» ikke gir inntrykk av at noe ble lagret
     clearTimeout(adminPushTimer);
-    adminPushTimer=setTimeout(adminPushView,1200); // debounced skriving til selgerens rad
-  }
-  async function adminPushView(){
-    const c=getSupabaseClient();if(!c||!sbUser||!adminView)return;
-    try{
-      const {error}=await c.from(CLOUD_SYNC_CONFIG.table).upsert(
-        {user_id:adminView.userId,data:items,client_id:deviceId(),schema_version:1},{onConflict:'user_id'});
-      if(error)throw error;
-      const bar=$('adminBar');if(bar)bar.setAttribute('data-st','saved');
-    }catch(e){logEvent('admin','push: '+((e&&e.message)||e));const bar=$('adminBar');if(bar)bar.setAttribute('data-st','error');}
+    adminPushTimer=setTimeout(function(){if(!adminView)return;render();toast(ADMIN_KUN);},0);
   }
   function renderAdminBar(){
     const bar=$('adminBar');if(!bar)return;
     if(adminView){bar.style.display='flex';bar.removeAttribute('data-st');
-      const t=$('adminBarTxt');if(t)t.textContent='👁 Redigerer: '+adminView.email;}
+      const t=$('adminBarTxt');if(t)t.textContent='👁 Ser på: '+adminView.email+' · kun visning';}
     else bar.style.display='none';
   }
   /* ---- LIVE FEED (admin): alt selgerne gjør køes lokalt (oppf:feed, maks 300) og sendes samlet til tabellen oppf_hendelser
@@ -2076,9 +2075,12 @@
     else g.style.display='none';
   }
 
+  // Bare @snodriv.no-kontoer kan logge inn (Christian 14.11.2026). Databasen håndhever det samme; dette gir bare en forståelig beskjed med en gang.
+  function kunSnodriv(email){if(/@snodriv\.no$/i.test(String(email||'').trim()))return true;toast('Bruk @snodriv.no-adressen din');return false;}
   // Magic link = «første gang»-bootstrap (åpne lenken i Safari på samme enhet).
   async function cloudSignIn(email){
     const c=getSupabaseClient();if(!c){toast('Sky-synk ikke konfigurert');return;}
+    if(!kunSnodriv(email))return;
     setCloudState('syncing');
     const redirect=location.origin+location.pathname;
     try{const {error}=await c.auth.signInWithOtp({email:email,options:{emailRedirectTo:redirect}});
@@ -2089,9 +2091,18 @@
   async function cloudSignInPassword(email,pw){
     const c=getSupabaseClient();if(!c){toast('Sky-synk ikke konfigurert');return;}
     if(!email||!pw){toast('Skriv e-post og passord');return;}
+    if(!kunSnodriv(email))return;
     setCloudState('syncing');
     try{const {error}=await c.auth.signInWithPassword({email:email,password:pw});
       if(error)throw error;renderCloudModalBody();} // onAuthStateChange håndterer sync + status
+    catch(e){setCloudState('error');toast('Innlogging feilet: '+(e&&e.message||''));feed('innstilling','profil.login',{feil:String(e&&e.message||'').slice(0,80)});}
+  }
+  // Google-innlogging (Christian 14.11.2026): eneste vei inn for den som MÅ logge inn. Nettleseren går til Google og kommer tilbake
+  // innlogget (cloudInit plukker opp økten). Samme e-post = samme konto og samme liste som før. De som er innlogget berøres ikke.
+  async function cloudSignInGoogle(){
+    const c=getSupabaseClient();if(!c){toast('Sky-synk ikke konfigurert');return;}
+    try{const {error}=await c.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname,queryParams:{hd:'snodriv.no'}}});
+      if(error)throw error;}
     catch(e){setCloudState('error');toast('Innlogging feilet: '+(e&&e.message||''));feed('innstilling','profil.login',{feil:String(e&&e.message||'').slice(0,80)});}
   }
   // Sett/endre passord (mens innlogget) — gjør hjemskjerm-appen selvgående.
@@ -2106,6 +2117,7 @@
   async function cloudResetPassword(email){
     const c=getSupabaseClient();if(!c){toast('Sky-synk ikke konfigurert');return;}
     email=String(email||'').trim();if(!email||email.indexOf('@')<0){toast('Skriv e-posten din først, så trykker du «Glemt passord?»');return;}
+    if(!kunSnodriv(email))return;
     try{const {error}=await c.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
       if(error)throw error;feed('innstilling','profil.glemt');
       toast('Sjekk e-posten din. Lenken åpner appen i Safari – velg nytt passord der, og logg så inn her med e-post + nytt passord.');}
@@ -2128,6 +2140,13 @@
     if(!ok){setCloudState('unconfigured');return;} // CDN lastet ikke → app fungerer lokalt
     const c=getSupabaseClient();if(!c){setCloudState('unconfigured');return;}
     try{const {data:{session}}=await c.auth.getSession();sbUser=session?session.user:null;}catch(e){sbUser=null;}
+    // Tilbake fra Google med feil (f.eks. en konto som ikke er @snodriv.no) → forståelig beskjed, og adressen ryddes
+    try{const ret=(location.hash||'').replace(/^#/,'')+'&'+(location.search||'').replace(/^\?/,'');
+      if(/(^|&)error(_description)?=/.test(ret)){
+        const d=new URLSearchParams(ret).get('error_description')||new URLSearchParams(ret).get('error')||'';
+        setTimeout(function(){toast(/database error/i.test(d)?'Bruk @snodriv.no-kontoen din':'Innlogging feilet: '+d);},600);
+        feed('innstilling','profil.login',{feil:('google: '+d).slice(0,80)});
+        history.replaceState(null,'',location.origin+location.pathname);}}catch(e){}
     const recovery=/type=recovery/.test(location.hash||''); // kom via «Glemt passord»-lenke
     if(location.hash&&/access_token|refresh_token|[?&]code=|type=/.test(location.hash)){
       try{history.replaceState(null,'',location.origin+location.pathname+location.search);}catch(e){}}
@@ -2191,11 +2210,8 @@
         +'<div class="cloud-row cloud-status-line">Status: '+(CLOUD_LBL[cloudState]||'')+'</div>'
         +'<div class="cloud-row cloud-btns"><button class="btn primary" id="cloudSyncNow">Synk nå</button></div>';
     }else{
-      b.innerHTML='<div class="cloud-row cloud-muted">Logg inn med e-post + passord for å synke på tvers av enheter.</div>'
-        +'<div class="cloud-row"><input id="cloudEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="din@epost.no"></div>'
-        +'<div class="cloud-row"><input id="cloudPw" type="password" autocomplete="current-password" placeholder="passord"></div>'
-        +'<div class="cloud-row"><button class="btn primary" id="cloudLoginPw">Logg inn</button></div>'
-        +'<div class="cloud-row"><button type="button" class="pw-forgot" id="cloudForgot" data-email="cloudEmail">Glemt passord?</button></div>'
+      b.innerHTML='<div class="cloud-row cloud-muted">Logg inn med Snødriv-kontoen din (Google) for å synke på tvers av enheter.</div>'
+        +'<div class="cloud-row"><button class="btn primary" id="cloudGoogle">Logg inn med Google</button></div>'
         +'<div class="cloud-row cloud-status-line">Status: '+(CLOUD_LBL[cloudState]||'')+'</div>';
     }
   }
@@ -2208,17 +2224,11 @@
       b.innerHTML='<div class="cloud-row cloud-muted">Konto er ikke satt opp ennå.</div>';return;}
     if(sbUser){
       b.innerHTML='<div class="cloud-row">Innlogget som <b>'+esc(sbUser.email||'innlogget')+'</b></div>'
-        +'<div class="cloud-row cloud-muted">Skriv inn nytt passord (minst 6 tegn).</div>'
-        +'<div class="cloud-row"><input id="pfNewPw" type="password" autocomplete="new-password" placeholder="nytt passord"></div>'
-        +'<div class="cloud-row cloud-btns"><button class="btn primary" id="pfSavePw">Lagre nytt passord</button></div>'
         +pushSectionHtml()
         +adminSectionHtml();
     }else{
-      b.innerHTML='<div class="cloud-row cloud-muted">Logg inn for å kunne bytte passord.</div>'
-        +'<div class="cloud-row"><input id="pfEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="din@epost.no"></div>'
-        +'<div class="cloud-row"><input id="pfPw" type="password" autocomplete="current-password" placeholder="passord"></div>'
-        +'<div class="cloud-row"><button class="btn primary" id="pfLogin">Logg inn</button></div>'
-        +'<div class="cloud-row"><button type="button" class="pw-forgot" id="pfForgot" data-email="pfEmail">Glemt passord?</button></div>';
+      b.innerHTML='<div class="cloud-row cloud-muted">Logg inn med Snødriv-kontoen din (Google).</div>'
+        +'<div class="cloud-row"><button class="btn primary" id="pfGoogle">Logg inn med Google</button></div>';
     }
   }
   function adminSectionHtml(){
@@ -2263,9 +2273,7 @@
       if(e.target===m){closeProfileModal();return;}
       const id=e.target.id;
       if(id==='profileClose'){closeProfileModal();return;}
-      if(id==='pfLogin'){const em=($('pfEmail')&&$('pfEmail').value||'').trim();const pw=($('pfPw')&&$('pfPw').value||'');cloudSignInPassword(em,pw);return;}
-      if(id==='pfForgot'){cloudResetPassword($('pfEmail')&&$('pfEmail').value);return;}
-      if(id==='pfSavePw'){const pw=($('pfNewPw')&&$('pfNewPw').value||'');cloudSetPassword(pw);return;}
+      if(id==='pfGoogle'){cloudSignInGoogle();return;}
       if(id==='pfLogout'){cloudSignOut().then(renderProfileBody);return;}
       if(id==='pushOn'){enablePush();return;}
       if(id==='pushOff'){disablePush();return;}
@@ -2293,9 +2301,7 @@
       if(e.target===m){closeCloudModal();return;}
       const id=e.target.id;
       if(id==='cloudClose'){closeCloudModal();return;}
-      if(id==='cloudLoginPw'){const em=($('cloudEmail')&&$('cloudEmail').value||'').trim();const pw=($('cloudPw')&&$('cloudPw').value||'');cloudSignInPassword(em,pw);return;}
-      if(id==='cloudForgot'){cloudResetPassword($('cloudEmail')&&$('cloudEmail').value);return;}
-      if(id==='cloudSavePw'){const pw=($('cloudNewPw')&&$('cloudNewPw').value||'');cloudSetPassword(pw);return;}
+      if(id==='cloudGoogle'){cloudSignInGoogle();return;}
       if(id==='cloudSyncNow'){feed('innstilling','synk.na');cloudReconcile();return;}
       if(id==='cloudLogout'){cloudSignOut().then(renderCloudModalBody);return;}
     });
@@ -2779,8 +2785,10 @@
     document.querySelectorAll('.modal.open').forEach(function(m){m.classList.remove('open');}); // rapporter, import m.m.
     return aapne;
   }
+  let glodOpptatt=0; // til dette tidspunktet holder auto-oppdateringen seg unna (en omlasting ville fjernet gløden)
   async function applyNotifGlow(glow,src){ // naviger til lista og riktig fane + glow kortene. src = melding/url/lager (feilsøking)
     if(!glow||!glow.ids)return;
+    glodOpptatt=Date.now()+12000;
     const kl=new Date().toLocaleTimeString('nb-NO'),skjult=document.hidden;
     // Appen ligger fortsatt i bakgrunnen når trykket kommer fram → vent til den faktisk vises, ellers brenner gløden opp før brukeren ser lista (14.11.2026)
     if(skjult)await new Promise(function(ok){let ferdig=false;const f=function(){if(ferdig||document.hidden)return;ferdig=true;document.removeEventListener('visibilitychange',f);ok();};
@@ -2809,6 +2817,7 @@
   function checkNotifGlowURL(){ // kaldstart via openWindow: glow ligger i URL-en
     try{const m=/[?&]glow=([^&]+)/.exec(location.search);if(!m)return;
       const glow=JSON.parse(decodeURIComponent(m[1]));
+      glodOpptatt=Date.now()+12000;
       history.replaceState(null,'',location.origin+location.pathname+location.hash);
       clearPendingGlow(); // samme glød ligger også i Cache API fra service workeren → ikke lys opp to ganger
       setTimeout(function(){applyNotifGlow(glow,'url');},150);
@@ -2887,6 +2896,7 @@
   const ARCHIVE_TTL=48*3600*1000; // arkiverte («fjernede») slettes permanent etter 48 timer
   // slett alle arkiverte som har ligget > 48t (eller mangler tidsstempel) — permanent: data + bilde
   function purgeExpiredArchive(){
+    if(adminView)return; // admin-visning er kun visning: selgerens arkiverte kort og bilder ryddes av selgerens egen app
     const cutoff=Date.now()-ARCHIVE_TTL;let changed=false;
     for(let k=items.length-1;k>=0;k--){const i=items[k];
       if(i.state==='fulgt'&&(!i.avgjort||i.avgjort<cutoff)){delCardImg(i.id);items.splice(k,1);changed=true;}}
@@ -3588,6 +3598,7 @@
   }
   let toastTimer=null;
   function toast(msg){
+    if(adminView&&msg!==ADMIN_KUN&&Date.now()<adminLaasTil)return; // admin-visning: en endring ble nettopp lagt tilbake → vis bare «Kun visning»
     $('toastUndo').style.display='none';
     $('toastMsg').textContent=msg;
     $('toast').classList.add('show');
@@ -3611,6 +3622,7 @@
     clearTimeout(sfPopT);sfPopT=setTimeout(function(){el.classList.remove('open');},1800);
   }
   function toastUndo(msg,fn,ms){
+    if(adminView&&Date.now()<adminLaasTil)return; // admin-visning: endringen ble lagt tilbake → ingen «Angre»-melding
     $('toastMsg').textContent=msg;
     const u=$('toastUndo');u.style.display='';
     u.onclick=function(){u.style.display='none';$('toast').classList.remove('show');feedMark='angre';try{fn();}finally{feedMark=null;}}; // live feed: lagringen i fn() stemples som angre
@@ -3650,9 +3662,9 @@
   function imgPath(id){const uid=adminView?adminView.userId:(sbUser?sbUser.id:null);return uid?(uid+'/'+id+'.jpg'):null;}
   function dataURLtoBlob(durl){const i=durl.indexOf(';base64,');const mime=durl.slice(5,i)||'image/jpeg';const bin=atob(durl.slice(i+8));const len=bin.length,arr=new Uint8Array(len);for(let k=0;k<len;k++)arr[k]=bin.charCodeAt(k);return new Blob([arr],{type:mime});}
   function blobToDataURL(b){return new Promise(function(res,rej){const fr=new FileReader();fr.onload=function(){res(String(fr.result));};fr.onerror=function(){rej(fr.error);};fr.readAsDataURL(b);});}
-  async function imgUpload(id,durl){const c=getSupabaseClient(),path=imgPath(id);if(!c||!path)return false;try{const blob=dataURLtoBlob(durl);const {error}=await c.storage.from(IMG_BUCKET).upload(path,blob,{upsert:true,contentType:blob.type||'image/jpeg'});if(error)throw error;return true;}catch(e){logEvent('img','upload: '+((e&&e.message)||e));return false;}}
+  async function imgUpload(id,durl){const c=getSupabaseClient(),path=imgPath(id);if(!c||!path||adminView)return false;try{const blob=dataURLtoBlob(durl);const {error}=await c.storage.from(IMG_BUCKET).upload(path,blob,{upsert:true,contentType:blob.type||'image/jpeg'});if(error)throw error;return true;}catch(e){logEvent('img','upload: '+((e&&e.message)||e));return false;}}
   async function imgDownload(id){const c=getSupabaseClient(),path=imgPath(id);if(!c||!path)return null;try{const {data,error}=await c.storage.from(IMG_BUCKET).download(path);if(error||!data)return null;return await blobToDataURL(data);}catch(e){return null;}}
-  function imgRemoveServer(id){const c=getSupabaseClient(),path=imgPath(id);if(!c||!path)return;try{c.storage.from(IMG_BUCKET).remove([path]);}catch(e){}}
+  function imgRemoveServer(id){const c=getSupabaseClient(),path=imgPath(id);if(!c||!path||adminView)return;try{c.storage.from(IMG_BUCKET).remove([path]);}catch(e){}}
   // ---- utsatt opplasting (offline/utlogget → last opp senere) ----
   const PENDK='oppf:imgpending';
   function pendGet(){try{return JSON.parse(localStorage.getItem(PENDK)||'[]')||[];}catch(e){return [];}}
@@ -4363,23 +4375,36 @@
     if('serviceWorker' in navigator)ensureSwReg(); // offline-skall: sw.js cacher selve siden så appen åpner uten dekning
   })();
 
+  // Testadressen (…/oppfolginger-test/, bare Christian): liten «TEST»-lapp nede til venstre, så test-appen ikke forveksles med den ekte. Vises aldri hos selgerne.
+  if(/\/oppfolginger-test(\/|$)/.test(location.pathname)){try{
+    const tl=document.createElement('div');tl.textContent='TEST';
+    tl.style.cssText='position:fixed;left:8px;bottom:8px;z-index:99999;font:700 10px "JetBrains Mono",monospace;letter-spacing:.08em;color:#E8C26B;background:rgba(10,12,22,.88);border:1px solid rgba(232,194,107,.55);border-radius:6px;padding:3px 7px;pointer-events:none';
+    document.body.appendChild(tl);document.title='Oppfølginger TEST';
+    const mt=document.querySelector('meta[name="apple-mobile-web-app-title"]');if(mt)mt.setAttribute('content','Oppf TEST');
+  }catch(e){}}
+
   // ---------- auto-oppdatering: hent ny utrullet versjon uten manuell reload ----------
+  // Christian 14.11.2026: selgeren skal ikke merke oppdateringer. Appen laster seg ALDRI på nytt mens den er i bruk. Ny versjon hentes bare
+  //  (1) rett etter oppstart, og (2) når appen har ligget nede (skjult eller sovet) i minst 10 min – mens den ligger nede hvis enheten lar
+  //  klokka gå (Mac, av og til iPad), ellers i det den hentes fram igjen. Korte bytter til en annen app (skjermbilde fra DrivMap) gir ingen omlasting.
   (function(){
     const meta=document.querySelector('meta[name="app-build"]');
     const cur=meta?meta.content:'';
     if(!cur)return;
-    let last=0,checking=false;
-    function busy(){ // ikke last på nytt midt i noe (skjema, redigering, skriving)
+    const NEDE_MS=10*60000; // «lagt ned» = skjult eller sovet i minst 10 min
+    let checking=false,skjultFra=document.hidden?Date.now():0,sistLiv=Date.now(),nedeT=null;
+    function busy(){ // ikke last på nytt midt i noe (skjema, redigering, skriving, varsel-glød)
+      if(Date.now()<glodOpptatt)return true; // et varsel-trykk viser fram et kort akkurat nå
       if(document.querySelector('.modal.open'))return true;
       if(document.querySelector('.opf-note.editing'))return true;
       const ae=document.activeElement;
       if(ae&&(/^(INPUT|TEXTAREA)$/.test(ae.tagName)||ae.isContentEditable))return true;
       return false;
     }
-    async function check(force){
+    async function check(){
       const now=Date.now();
-      if(checking||(!force&&now-last<60000))return; // maks ett sjekk pr. minutt
-      checking=true;last=now;
+      if(checking)return;
+      checking=true;
       try{
         const res=await fetch(location.pathname+'?_v='+now,{cache:'no-store',headers:{'Range':'bytes=0-2000'}});
         const txt=await res.text();
@@ -4394,10 +4419,24 @@
       }catch(e){}
       checking=false;
     }
-    document.addEventListener('visibilitychange',function(){if(!document.hidden)check(false);});
-    window.addEventListener('focus',function(){check(false);});
-    setInterval(function(){check(false);},600000); // backstop hvert 10. min
-    setTimeout(function(){check(true);},4000);       // kort etter oppstart (fanger cachet gammel versjon)
+    function lagtNed(){ // appen ble skjult: tell ned – går klokka i bakgrunnen, oppdateres appen mens den ligger nede
+      skjultFra=Date.now();clearTimeout(nedeT);
+      nedeT=setTimeout(function(){if(document.hidden)check();},NEDE_MS);
+    }
+    function hentetFram(){ // appen vises igjen: sjekk bare hvis den har ligget nede lenge nok
+      clearTimeout(nedeT);
+      const t=Date.now(),borte=Math.max(skjultFra?t-skjultFra:0,t-sistLiv);
+      skjultFra=0;sistLiv=t;
+      if(borte>=NEDE_MS)check();
+    }
+    document.addEventListener('visibilitychange',function(){if(document.hidden)lagtNed();else hentetFram();});
+    window.addEventListener('focus',function(){if(!document.hidden)hentetFram();});
+    window.addEventListener('pageshow',function(){if(!document.hidden)hentetFram();});
+    setInterval(function(){ // puls: har appen stått stille i 10 min+ (iPad fryser den i bakgrunnen uten å si fra), teller det som «lagt ned»
+      const t=Date.now(),hull=t-sistLiv;sistLiv=t;
+      if(hull>=NEDE_MS&&!document.hidden)check();
+    },20000);
+    setTimeout(check,1200); // oppstart: med det samme (før: etter 4 s, altså et stykke ut i bruken); en evt. varsel-glød eller åpent vindu holder den unna
   })();
   })();
   </script>
