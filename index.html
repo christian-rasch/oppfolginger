@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0a0c16">
 <meta name="apple-mobile-web-app-title" content="Oppfølginger">
-<meta name="app-build" content="2026-11-14-214">
+<meta name="app-build" content="2026-12-12-223">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>Oppfølginger</title>
@@ -382,6 +382,9 @@
   .profile-btn[data-cs="conflict"]::after,.profile-btn[data-stale="1"]::after,.profile-btn.was-in[data-cs="login"]::after{display:block;background:var(--gold)}
   .app-head .head-row{display:flex;align-items:center;gap:14px;margin-top:7px}
   .app-head .head-row h1{margin-top:0}
+  .app-head .head-row .nk-tilbake{display:none;margin-left:auto;font-size:12px;padding:10px 16px} /* «← Kartet»: bare i Norgeskart (body.i-nk), i appens egen knappestil (Christian 10.12.2026) */
+  body.i-nk .app-head .head-row .nk-tilbake{display:inline-flex}
+  body.i-nk #btnKart{display:none} /* i Norgeskart: appens eget kart er tatt bort (Christian 12.12.2026) – selgeren står allerede i et kart */
   .cloud-row input{width:100%;box-sizing:border-box;font-family:inherit;font-size:14px;color:var(--ink);background:rgba(255,255,255,.05);border:1px solid var(--hair);border-radius:10px;padding:10px 12px;outline:none}
   .cloud-row input:focus{border-color:rgba(61,245,197,.55)}
   .cloud-muted{color:var(--ink-dim);font-size:13px;line-height:1.5}
@@ -692,6 +695,7 @@
       <div class="head-row">
         <h1>Oppfølginger</h1>
         <button class="profile-btn" id="btnProfile" title="Min profil — bytt passord">👤</button>
+        <button class="nodate-btn kart-btn nk-tilbake" id="btnNkTilbake" type="button">← Norgeskart</button>
       </div>
     </div>
     <section class="view active" id="view-oppfolg">
@@ -751,7 +755,7 @@
     </section>
   </div></div>
 
-  <div class="lightbox" id="mapLightbox"><button class="lb-close" id="lbClose">✕</button><img id="lbImg" alt="Adresse i kart"><a class="btn lb-driv" id="lbDriv" target="_blank" rel="noopener">Vis i Driv.app</a></div>
+  <div class="lightbox" id="mapLightbox"><button class="lb-close" id="lbClose">✕</button><img id="lbImg" alt="Adresse i kart"><a class="btn lb-driv" id="lbDriv" target="_blank" rel="noopener">Vis i Norgeskart</a></div>
 
   <div class="modal" id="formModal">
     <div class="f-ramme" id="fRamme" hidden></div>
@@ -764,6 +768,7 @@
         <div class="f-field"><label>Telefon</label><input id="fTel" inputmode="tel" autocomplete="off"></div>
         <div class="f-field"><label>Salgsrunde</label><input id="fRunde" autocomplete="off"></div>
         <div class="f-field full"><label>Adresse</label><input id="fAdr" autocomplete="off"></div>
+        <div class="f-field full"><label>E-post</label><input id="fEpost" type="email" inputmode="email" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
         <div class="f-field"><label>Type</label>
           <div class="seg seg-col" id="fStatus"><div class="seg-row"><button data-v="HP" class="on">HP</button><button data-v="HC">HC</button><button data-v="Vula">Vula</button></div><div class="seg-row"><button data-v="Roll">Rollout</button><button data-v="MOB">Mobil</button></div></div></div>
         <div class="f-field"><label>Neste handling</label>
@@ -1288,7 +1293,10 @@
       saveSnap.forEach(function(v,k){if(!seen.has(k))saveSnap.delete(k);});
     }catch(e){}
   }
+  function nkMerk(){ // kort som hører til en pin i Norgeskart (it.nk): husk NÅR kommentaren sist ble endret her (kv = sist sette tekst, kt = når) – kartet bruker det når begge sider er endret
+    try{const n=Date.now();items.forEach(function(it){const l=it&&it.nk;if(!l||typeof l!=='object')return;const k=String(it.kommentar||'');if(l.kv!==k){l.kv=k;l.kt=n;}});}catch(e){}}
   function save(){
+    nkMerk();try{drivLenkerSnart();}catch(e){} // (drivLenkerSnart finnes først når blokken lenger ned er kjørt)
     feedDiff(); // live feed: kortendringer felt for felt (feed() logger ingenting i admin-visning)
     stampEndret();
     if(adminView){adminOnEdit();return;} // admin: endringer går til selgerens rad, din lokale data røres ikke
@@ -2009,6 +2017,7 @@
   }
   // hele påmeldingsflyten — MÅ kalles fra et brukerklikk (krav på iOS)
   async function enablePush(){
+    try{if(window.parent!==window){toast('Varsler slås på i Oppfølginger-appen');return;}}catch(e){return;} // i ramme (Norgeskart / DrivApp): varslene eies av hjemskjerm-appen
     if(!pushSupported()){toast('Varsler støttes ikke her');return;}
     if(!sbUser){toast('Logg inn først');return;}
     let perm=pushPermission();
@@ -2035,6 +2044,7 @@
   }
   // ved oppstart (innlogget + allerede tillatt): hold påmeldingen frisk i Supabase
   async function pushRefresh(){
+    try{if(window.parent!==window)return;}catch(e){return;} // i ramme (DrivApp/Norgeskart): varslene eies av hjemskjerm-appen
     if(!pushSupported()||!sbUser||pushPermission()!=='granted')return;
     const reg=await ensureSwReg();if(!reg)return;
     try{let sub=await reg.pushManager.getSubscription();
@@ -2055,7 +2065,8 @@
   // ---- VARSEL-PORT: blokkerer hele appen til varsler er på (kun i installert app på Hjem-skjerm) ----
   function isStandalonePWA(){try{return (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;}catch(e){return false;}}
   // port vises kun der varsler faktisk KAN slås på (innlogget + støttet + Hjem-skjerm-app), ellers ville appen blitt ubrukelig
-  function pushGateNeeded(){return !!(sbUser&&pushSupported()&&isStandalonePWA()&&pushPermission()!=='granted');}
+  function iRamme(){try{return window.parent!==window;}catch(e){return true;}} // appen vist i en ramme (Norgeskart / DrivApp)
+  function pushGateNeeded(){return !!(sbUser&&!iRamme()&&pushSupported()&&isStandalonePWA()&&pushPermission()!=='granted');} // aldri i ramme: varsler kan ikke slås på der, og veggen sperret hele appen i Norgeskart på iPad (10.12.2026)
   function renderPushGate(){
     const g=$('pushGate');if(!g)return;
     if(pushPermission()==='denied'||pushTriedFailed){
@@ -2464,7 +2475,9 @@
     const age=it.alder?' <span class="cn-age '+ageCls(it.alder)+'">'+it.alder+' år</span>':'';
     const runde=it.salgsrunde?'<span class="runde">'+esc(shortRunde(it.salgsrunde))+'</span>':'';
     const sfNr=String(it.sfNr||'').replace(/\D/g,'');
-    const sfBtn=sfNr?'<button class="btn act-sf" data-sf="'+esc(sfNr)+'" title="Kopier besøksnummer for Salesforce">Salesforce</button>'
+    const sfId=/^[A-Za-z0-9]{15,18}$/.test(String(it.sfId||''))?String(it.sfId):''; // besøkets id i Salesforce (kom med fra Norgeskart) → knappen åpner besøket (Christian 10.12.2026)
+    const sfBtn=sfId?'<a class="btn act-sf" data-sflenke="1" target="_blank" rel="noopener" href="https://cview.lightning.force.com/lightning/r/Visit__c/'+sfId+'/view" title="Åpne besøket i Salesforce">Salesforce</a>'
+      :sfNr?'<button class="btn act-sf" data-sf="'+esc(sfNr)+'" title="Kopier besøksnummer for Salesforce">Salesforce</button>'
       :'<button class="btn dim act-sf is-off" title="Mangler besøksnummer — trykk for å legge inn">Salesforce</button>'; // ikke disabled: trykk skal nå klikk-lytteren og åpne redigering (28.10)
     const navBtn=it.adresse?'<a class="btn act-nav" target="_blank" rel="noopener" href="https://maps.google.com/?q='+encodeURIComponent(it.adresse)+'">Naviger</a>'
       :'<button class="btn dim act-navedit" title="Mangler adresse — trykk for å legge inn">Naviger</button>';
@@ -2977,6 +2990,7 @@
     const nt=e.target.closest('.opf-note');
     if(nt&&card){if(!nt.querySelector('.opf-note-edit'))inlineEditNote(card);return;}
     const sfb=e.target.closest('.act-sf');
+    if(sfb&&sfb.dataset.sflenke){if(card)feedK(card.dataset.id,'knapp.salesforce',{lenke:true});return;} // lenka åpner selv (ingen preventDefault)
     if(sfb&&sfb.dataset.sf){e.preventDefault();if(card)feedK(card.dataset.id,'knapp.salesforce',{sfNr:sfb.dataset.sf});copyText(sfb.dataset.sf,'');if(iKart)toast('Kopiert ✓ Lim inn i Salesforce');else sfPop(sfb);return;}
     if(sfb&&card){openForm(byId(card.dataset.id));return;} // Salesforce uten besøksnummer → åpne redigering så nummeret kan legges inn (28.10)
     const ez=e.target.closest('.opf-ident');
@@ -3048,13 +3062,20 @@
   function openLightbox(it,durl){$('lbImg').src=durl||FULL; // plassholder; ekte fullbilde hentes under (durl = ferdig bilde fra live-feeden)
     if(!durl&&it&&it.hasImg)getCardImg(it.id).then(function(d){if(d)$('lbImg').src=d;});
     const d=$('lbDriv');const adr=it&&it.adresse;
-    if(adr){d.href='https://maps.google.com/?q='+encodeURIComponent(adr);d.style.display='';}
+    if(drivInne&&drivNk){ // i Norgeskart: knappen viser pinnen i kartet (rammen tas bort) – Christian 10.12.2026
+      d.textContent='Vis i Norgeskart';d.removeAttribute('target');d.href='#';d.dataset.kort=it?it.id:'';d.style.display=(it&&(it.nk||adr))?'':'none';}
+    else if(it&&(it.nk||adr)){ // Christian 12.12.2026: «link til norgeskart på det bildet … (ikke link til drivapp)» – også kort uten pin (adressen brukes)
+      const n=it.nk&&isFinite(+it.nk.lat)&&isFinite(+it.nk.lon)?it.nk:null;
+      d.textContent='Vis i Norgeskart';d.setAttribute('target','_blank');
+      d.href='https://adresser.snodriv.no/?'+(n?'vispin='+encodeURIComponent((+n.lat).toFixed(6)+','+(+n.lon).toFixed(6))+'&':'')+'visadr='+encodeURIComponent(String(adr||'').slice(0,200));d.style.display='';}
     else d.style.display='none';
     $('mapLightbox').classList.add('open');}
   (function(){
     const lb=$('mapLightbox');
     const close=()=>lb.classList.remove('open');
     $('lbClose').addEventListener('click',close);
+    $('lbDriv').addEventListener('click',function(e){if(!(drivInne&&drivNk))return;e.preventDefault();const it=byId(this.dataset.kort);close();
+      if(it)drivSi({type:'oppf:vis',id:it.id,pin:it.nk?{kid:it.nk.kid,k:it.nk.k,lat:it.nk.lat,lon:it.nk.lon}:null,adresse:String(it.adresse||'')});});
     lb.addEventListener('click',function(e){if(!e.target.closest('#lbDriv'))close();}); // trykk hvor som helst (også på bildet) lukker
     document.addEventListener('keydown',function(e){if(e.key==='Escape')close();});
   })();
@@ -3406,6 +3427,7 @@
     $('fNavn').value=it?it.navn:'';
     $('fAlder').value=(it&&it.alder)?it.alder:'';
     $('fTel').value=it?it.telefon:'';
+    $('fEpost').value=(it&&it.epost)||''; // kundens e-post (12.12.2026) – kommer med fra «Mail»-feltet på kortet i Norgeskart
     $('fRunde').value=it?it.salgsrunde:'';
     $('fAdr').value=it?it.adresse:'';
     $('fKom').value=it?it.kommentar:'';
@@ -3437,9 +3459,11 @@
     if(liste&&!el.classList.contains('red-kort')){document.querySelectorAll('#list .opf-card.red-kort').forEach(function(k){k.classList.remove('red-kort');});el.classList.add('red-kort');}
     r.hidden=true; // det gule lyset rundt kortet bak skjemaet er fjernet (Christian 14.11.2026) – bare dempingen av de andre kortene er igjen
   }
-  function closeForm(){$('formModal').classList.remove('open');clearInterval(rammeTimer);rammeTimer=null;$('fRamme').hidden=true;document.body.classList.remove('red-aapen');document.querySelectorAll('.opf-card.red-kort').forEach(function(k){k.classList.remove('red-kort');});}
+  function closeForm(){$('formModal').classList.remove('open');clearInterval(rammeTimer);rammeTimer=null;$('fRamme').hidden=true;document.body.classList.remove('red-aapen');document.querySelectorAll('.opf-card.red-kort').forEach(function(k){k.classList.remove('red-kort');});
+    if(drivKortId){drivKortId=null;drivSi({type:'oppf:ferdig'});} // kortet kom fra DrivApp → tilbake til kartet når skjemaet lukkes
+  }
   // live-lagring: når en lagret oppfølging redigeres, skriv endringer fortløpende (Lagre/klikk-utenfor blir overflødig)
-  function formGather(){return {navn:$('fNavn').value.trim(),alder:+$('fAlder').value||null,telefon:$('fTel').value.trim(),
+  function formGather(){return {navn:$('fNavn').value.trim(),alder:+$('fAlder').value||null,telefon:$('fTel').value.trim(),epost:$('fEpost').value.trim().slice(0,120),
     salgsrunde:$('fRunde').value.trim(),adresse:$('fAdr').value.trim(),status:fStatusV,dato:fDatoVal,kommentar:$('fKom').value.trim(),varsel:fVarsel};}
   let liveTimer=null;
   // logg foerste gang selgeren endrer AI-foreslaatt dato (iSkjema = mens AI-skjemaet fortsatt var aapent)
@@ -3493,12 +3517,12 @@
     const hb=e.target.closest('[data-th]');if(hb){setDtTime(+hb.dataset.th,null);tpH=true;if(tpH&&tpM)closeTimePop(true);return;} // velg time
     const mb=e.target.closest('[data-tm]');if(mb){setDtTime(null,+mb.dataset.tm);tpM=true;if(tpH&&tpM)closeTimePop(true);} // velg minutt → begge valgt = lagre + lukk
   });
-  ['fNavn','fAlder','fTel','fRunde','fAdr','fKom'].forEach(function(id){$(id).addEventListener('input',function(){liveCommit(false);});});
+  ['fNavn','fAlder','fTel','fEpost','fRunde','fAdr','fKom'].forEach(function(id){$(id).addEventListener('input',function(){liveCommit(false);});});
   function doSave(){
     if(savingLock)return;savingLock=true;
     const navn=$('fNavn').value.trim(),adr=$('fAdr').value.trim();
     if(!navn&&!adr){toast('Skriv inn navn eller adresse');savingLock=false;return;}
-    const f={navn:navn,alder:+$('fAlder').value||null,telefon:$('fTel').value.trim(),
+    const f={navn:navn,alder:+$('fAlder').value||null,telefon:$('fTel').value.trim(),epost:$('fEpost').value.trim().slice(0,120),
       salgsrunde:$('fRunde').value.trim(),adresse:adr,status:fStatusV,
       dato:fDatoVal,kommentar:$('fKom').value.trim(),varsel:fVarsel};
     let revealId=null,revealFlashTab=true,revealFrom=null,revealTo;
@@ -4012,8 +4036,8 @@
   $('keyRemove').addEventListener('click',function(){
     aiKey='';store.set(KEYK,'');$('keyInp').value='';aiWarm=false;closeKey();toast('API-nøkkel fjernet');feed('innstilling','profil.nokkel',{til:'fjernet'});
   });
-  function openFormFromAI(o){
-    // opprett + lagre oppfølgingen med en gang, og åpne den i redigering (videre endringer auto-lagres)
+  function lagKortFraAI(o){
+    // opprett + lagre oppfølgingen med en gang (openFormFromAI åpner den så i redigering; den stille veien fra Norgeskart gjør ikke det)
     // fant AI-en ikke et ekte navn (plassholder «Unknown»/«Ukjent» e.l.)? → la navnefeltet stå tomt
     const navn=(o.navn&&!/^(unknown|ukjent|no\s*name|noname|n\/?a|ingen|—|-)$/i.test(String(o.navn).trim()))?o.navn:'';
     const card=migrate({navn:navn,alder:o.alder||null,telefon:o.telefon,salgsrunde:o.salgsrunde,
@@ -4028,7 +4052,16 @@
     aiMaal=null;
     if(pendingCardImg){card.hasImg=true;setCardImg(card.id,pendingCardImg);} // full kvalitet ≤1400px, lokalt
     pendingCardImg=null;formFromPaste=false;
+    if(o.kilde)card.ai.kilde=o.kilde; // hvor kortet kom fra (Norgeskart) → læringen kan skille det fra innlimte skjermbilder
+    if(o.nk){const kt=String(card.kommentar||'');card.nk={kid:o.nk.kid,k:o.nk.k,lat:o.nk.lat,lon:o.nk.lon,ks:kt,ms:o.nk.ms,kv:kt,kt:0};} // pinnen i Norgeskart: ks / ms = teksten her / i kartet da de sist var like
+    if(o.sfId)card.sfId=o.sfId;
+    if(o.epost)card.epost=o.epost;
     items.push(card);save();render();
+    return card;
+  }
+  function openFormFromAI(o){
+    // kortet er opprettet og lagret → åpne det i redigering (videre endringer auto-lagres)
+    const card=lagKortFraAI(o);
     openForm(card); // edit-modus → live-lagring
     aiRevealId=card.id; // når dette AI-kortet lukkes/lagres → bytt fane + grønt blink, som manuell
     $('fTitle').textContent='Ny oppfølging';$('fSub').textContent=''; // nytt AI-kort: ingen «lagt til»-linje
@@ -4037,6 +4070,308 @@
     if(o.pinMatch){nEl.style.display='none';} // match → ikke vis noe (kun advarsel ved bom)
     else{nEl.textContent='⚠ Fant ingen pin som matcher navn + alder — sjekk feltene';nEl.className='ai-note warn';nEl.style.display='';}
   }
+
+  // ===== DrivApp → Oppfølginger (27.11.2026) =====
+  // Appen kan vises i et panel inne i DrivApp-kartet. Der trykker selgeren ⏰ «Lag oppfølging» på besøkskortet, og DrivApp sender
+  // kartbildet (slik kartet står på skjermen) + det som står på besøkskortet som opplysninger – ikke som skjermbilde.
+  // Opplysningene går gjennom parseAiJson, altså de samme reglene som et innlimt skjermbilde (type fra INFRASTRUCTURE/PRODUCTS,
+  // salgsrunde fra linja, telefon fra notatet, datovaktene, lært klokkeslett). AI-en leser bare notatet – som tekst, med samme
+  // instruks som før og samme tilleggssetning som laering/eval.mjs måler datotolkningen med. Uten notat: ingen AI, skjemaet åpner med en gang.
+  // Meldinger tas KUN fra DrivApp sin adresse. Kjører appen selv på en .localhost-adresse (utvikling på egen maskin) eller på testadressen, godtas også lokale DrivApp-adresser.
+  const DRIV_ORIGINS=['https://driv.app.snodriv.no','https://adresser.snodriv.no']; // + Norgeskart (10.12.2026)
+  const drivLokal=/(^|\.)localhost$/.test(location.hostname)||/\/oppfolginger-test(\/|$)/.test(location.pathname); // også testadressen (bare Christian): der prøves panelet fra en lokal DrivApp
+  function drivOriginOk(o){return DRIV_ORIGINS.indexOf(o)>=0||(drivLokal&&/^http:\/\/([a-z0-9-]+\.)?localhost(:\d+)?$/.test(String(o||'')));}
+  const drivInne=(function(){try{return !!window.parent&&window.parent!==window;}catch(e){return true;}})(); // appen vises i en ramme
+  let drivOrigin=null,drivKlar=false,drivKortId=null,drivOpptatt=false;
+  let drivNk=false,drivLenkT=null,drivLenkSist=''; // drivNk = rammen står i Norgeskart (ikke DrivApp)
+  function drivNkPaa(){if(drivNk)return;drivNk=true;try{document.body.classList.add('i-nk');}catch(e){}}
+  function drivSi(msg){if(!drivInne||!drivOrigin)return;try{window.parent.postMessage(msg,drivOrigin);}catch(e){}}
+  function drivMeldKlar(){ // appen er lastet og lytter → si fra til DrivApp (som da sender kort som venter)
+    drivKlar=true;
+    if(!drivInne)return;
+    if(!drivOrigin){try{const ao=location.ancestorOrigins;if(ao&&ao.length&&drivOriginOk(ao[0]))drivOrigin=ao[0];}catch(e){}} // ellers kommer adressen med «oppf:hei»
+    if(drivOrigin==='https://adresser.snodriv.no')drivNkPaa();
+    drivSesjonKjent().then(function(inn){drivSi({type:'oppf:klar',build:(document.querySelector('meta[name="app-build"]')||{}).content||'',innlogget:inn,tilbake:drivNk});if(inn)drivLenker(true);}); // tilbake:true = appen tegner «← Kartet» selv
+  }
+  // Er noen logget inn? cloudInit avklarer det (leser lagret innlogging) like etter oppstart – vent kort på den, så DrivApp ikke henter en innlogging som ikke trengs
+  async function drivSesjonKjent(){for(let i=0;i<30&&cloudState==='off'&&!sbUser;i++)await sleep(100);return !!sbUser;}
+  // DrivApp har hentet en engangsinnlogging for selgerens EGEN konto (Edge Function drivmap-innlogging, samme e-post som i DrivApp).
+  // Google-innloggingen kan ikke vises i en ramme, og i DrivApp-appen på iPad har Oppfølginger ingen innlogging fra før.
+  let drivLoggerInn=false;
+  async function drivLoggInn(th){
+    let ok=false;drivLoggerInn=true;
+    try{
+      if(await drivSesjonKjent())ok=true; // alt innlogget → engangskoden brukes ikke
+      else if(typeof th==='string'&&/^[A-Za-z0-9_-]{20,200}$/.test(th)){
+        const c=getSupabaseClient();
+        if(c){const r=await c.auth.verifyOtp({token_hash:th,type:'magiclink'});ok=!r.error&&!!(r.data&&r.data.session);
+          if(r.error)logEvent('app','drivapp-innlogging: '+String(r.error.message||r.error).slice(0,80));}}
+      if(ok){for(let i=0;i<40&&!aiKey;i++)await sleep(100);} // AI-nøkkelen hentes når innloggingen er registrert – vent kort, så også første kort blir lest
+    }catch(e){}
+    drivLoggerInn=false;
+    drivSi({type:'oppf:innlogget',ok:ok});
+  }
+  // Kort tas ett om gangen, og samme kort (id) bare én gang: DrivApp sender et kort på nytt til det har fått «oppf:mottatt»
+  const drivSett=[],drivKo=[];
+  function drivTaImot(m){
+    if(m.id!=null){if(drivSett.indexOf(m.id)>=0){drivSi({type:'oppf:mottatt',id:m.id});return;}drivSett.push(m.id);if(drivSett.length>50)drivSett.shift();}
+    drivKo.push(m);drivNeste();}
+  async function drivNeste(){if(drivOpptatt)return;const m=drivKo.shift();if(!m)return;await drivKort(m);drivNeste();}
+  function drivAlder(fodt){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(fodt||''));if(!m)return null;
+    const n=now();let a=n.getFullYear()-(+m[1]);if(n.getMonth()+1<+m[2]||(n.getMonth()+1===+m[2]&&n.getDate()<+m[3]))a--;return a>0&&a<120?a:null;}
+  // Leads-pin: kunden står i notatet, ikke i egne felt. Vanlig form (lagt inn fra Byndle): «Ola Nordmann» / «68 år» / telefon / operatør,
+  // ev. med «TALKMORE FIBER» eller «HP»/«HC» over. Linja «NN år» er ankeret: linja rett over er navnet. Resten av notatet beholdes ordrett.
+  // Finnes ikke en slik linje, røres ikke notatet og navnet står tomt (samme som når AI-en ikke finner navn i et bilde).
+  function drivLeadDel(notat){
+    const l=String(notat||'').split('\n');
+    for(let i=1;i<l.length;i++){const m=/^\s*(\d{1,3})\s*år\s*$/i.exec(l[i]);
+      if(!m)continue;
+      const navn=l[i-1].trim(),a=+m[1];
+      if(!navn||a<15||a>110||/\d/.test(navn)||navn.length>60)continue; // linja over er ikke et navn
+      return {navn:navn,alder:a,rest:l.slice(0,i-1).concat(l.slice(i+1)).join('\n').replace(/\n{3,}/g,'\n\n').trim()};}
+    return {navn:'',alder:null,rest:String(notat||'').trim()};
+  }
+  async function drivLes(notat){ // samme instruks som bilde-lesingen, men notatet kommer som tekst
+    const dyn=aiPromptDynamic()+'\n\nDENNE GANGEN ER DET IKKE NOE BILDE. Her er teksten i det blaa notatet ved den valgte pinen, ordrett: «'+notat+'». Panelet viser ingen andre opplysninger. Svar med JSON-objektet som beskrevet (navn/adresse/telefon/sfNr kan vaere tomme).';
+    const d=await aiCall({model:aiModel(),max_tokens:2500,output_config:{effort:AI_EFFORT},messages:[{role:'user',content:[
+      {type:'text',text:aiPromptStatic(),cache_control:{type:'ephemeral'}},{type:'text',text:dyn}]}]});
+    if(d&&d.type==='error')throw aiApiError(d);
+    if(d&&d.stop_reason==='refusal'){const e=new Error('AI-en avviste notatet');e.apiType='refusal';throw e;}
+    const txt=(d.content||[]).map(c=>c.type==='text'?c.text:'').filter(Boolean).join('\n');
+    if(!txt)throw new Error('tomt AI-svar');
+    const t=txt.replace(/```json/gi,'').replace(/```/g,'').trim(),a=t.indexOf('{'),b=t.lastIndexOf('}');
+    if(a<0||b<a)throw new Error('fant ikke JSON i svaret');
+    let j;try{j=JSON.parse(t.slice(a,b+1));}catch(e){j=sisteJsonObjekt(t);if(!j)throw e;}
+    return {j:j,tekst:txt,usage:d.usage||null};
+  }
+  // ===== Norgeskart → Oppfølginger (10.12.2026) =====
+  // I Norgeskart (adresser.snodriv.no) ligger appen i en SKJULT ramme. Selgeren trykker én gang på kortet til en pin, og kartet sender
+  // «oppf:kort» med stille:true: kortet lages uten at noe vises, og appen svarer «oppf:lagret {id,kortId,tekst}» (teksten står i stripen
+  // i kartet). Fant verken AI-en eller reglene et tidspunkt eller en handling, åpnes skjemaet som før, og svaret har apnet:true (kartet
+  // viser da rammen). Feil meldes med «oppf:feil {id,grunn}» – ingen ser en melding i en skjult ramme.
+  //  · Ikke innlogget → ingen kort lages (det ville blitt liggende bare i rammens eget lager og aldri kommet i selgerens liste).
+  //  · Rammen er en egen enhet med egen kopi av lista: den hentes fra skyen FØR kortet legges til (ellers kunne flettingen hente
+  //    tilbake kort som er slettet i appen), og sendes opp med en gang etterpå (varslene lages fra skyen).
+  //  · Bildet kommer for seg («oppf:bilde {id,bilde}») når kartet har tegnet det – kortet venter ikke på det.
+  //  · «oppf:apne {id,kortId}» åpner kortet i redigering, «oppf:liste» viser lista, «oppf:lukk» («← Kartet») lagrer et åpent skjema,
+  //    «oppf:person {kortId,navn,alder,telefon}» bytter personen på kortet (selgeren valgte en annen på adressen).
+  async function drivSynk(){
+    try{for(let i=0;i<50&&cloudState==='syncing';i++)await sleep(100);
+      clearTimeout(cloudPushTimer);await withTimeout(cloudReconcile(),8000);}catch(e){}
+    return cloudState==='synced';
+  }
+  function drivNaar(c){ // det stripen i kartet viser: «i dag kl. 17:00» / «tor 12.12 kl. 17:00», ellers handlingen
+    const t=c&&c.dato?p(c.dato):null;
+    if(t&&!isNaN(+t)){const n=now(),im=new Date(+startOfDay(n)+864e5);
+      return (sameDay(t,n)?'i dag':sameDay(t,im)?'i morgen':WD[t.getDay()]+' '+pad(t.getDate())+'.'+pad(t.getMonth()+1))+' kl. '+hhmm(t);}
+    const na=c&&NA_META[c.nextAction];return na?String(na.label).replace(/^[^A-Za-zÆØÅæøå]+/,''):'';
+  }
+  const drivBildeVent={},drivBildeKort={}; // bilde som kom før kortet var laget / kortet som hører til en melding
+  function drivBildeSett(kortId,durl){const c=byId(kortId);if(!c)return;setCardImg(kortId,durl);if(!c.hasImg){c.hasImg=true;save();}render();}
+  function drivBildeTil(id,kortId){if(id==null||!kortId)return;drivBildeKort[id]=kortId;const b=drivBildeVent[id];if(b){delete drivBildeVent[id];drivBildeSett(kortId,b);}}
+  async function drivBilde(m){
+    if(m.id==null||typeof Blob==='undefined'||!(m.bilde instanceof Blob)||!/^image\//.test(m.bilde.type||''))return;
+    let kort=null;
+    try{const durl=await blobToDataURL(m.bilde);kort=await new Promise(function(ok){compress(durl,function(k){ok(k);});});}catch(e){kort=null;}
+    if(!kort)return;
+    if(drivBildeKort[m.id])drivBildeSett(drivBildeKort[m.id],kort);else drivBildeVent[m.id]=kort;
+  }
+  async function drivApne(m){
+    drivKortId=null;tilLista(); // lukker det som står åpent (uten å melde «ferdig» for et gammelt kort)
+    if(adminView){try{await adminExitView();}catch(e){}}
+    const c=byId(m.kortId);
+    if(!c){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});return;}
+    openForm(c);drivKortId=c.id; // lukkes skjemaet → «oppf:ferdig» → kartet tar rammen bort
+  }
+  function drivPerson(m){ // Norgeskart: selgeren valgte en annen person på adressen → navn, alder og telefon byttes på kortet
+    const S=function(v){return typeof v==='string'?v.trim():'';};
+    const navn=S(m.navn).slice(0,120),tel=S(m.telefon).slice(0,40),alder=(typeof m.alder==='number'&&m.alder>=15&&m.alder<=110)?Math.round(m.alder):null;
+    const c=byId(m.kortId);
+    if(!c||adminView){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});return;}
+    const ep=typeof m.epost==='string'?m.epost.replace(/\s+/g,'').slice(0,120):null; // null = kartet sendte ingen e-post (eldre kartside): den som står, beholdes
+    if($('formModal').classList.contains('open')&&editId===c.id){$('fNavn').value=navn;$('fAlder').value=alder==null?'':alder;$('fTel').value=tel;if(ep!==null)$('fEpost').value=ep;return;} // skjemaet står åpent på kortet: feltene byttes, og lagres når skjemaet lukkes
+    c.navn=navn;c.alder=alder;c.telefon=tel;if(ep!==null)c.epost=ep;save();render();
+  }
+  // Kommentaren på kortet og besøkskommentaren på pinnen i Norgeskart skal være like (Christian 10.12.2026: «hvis jeg gjør endringer på noen
+  // av dem så skal dem også endres begge steder»). Appen sender kortene som hører til en pin («oppf:lenker»), kartet sammenligner med det
+  // som står på pinnen og med teksten de to sist var like på (ks her, ms i kartet), og sender tilbake «oppf:komm» (kartet er endret) eller
+  // «oppf:lenke» (kartet har tatt imot endringen herfra). Endret begge steder: den som ble endret sist, vinner (kt her, tiden på notatet der).
+  function drivLenker(tving){
+    if(!drivInne||!drivNk||!drivKlar||!sbUser||adminView)return;
+    try{drivPlan(tving);}catch(e){}
+    const l=[];
+    items.forEach(function(it){const n=it&&it.nk;if(!n||typeof n!=='object'||!n.k||it.state==='fulgt')return; // ferdige kort følger ikke lenger pinnen
+      l.push({id:it.id,kid:String(n.kid||''),k:String(n.k),lat:+n.lat,lon:+n.lon,komm:String(it.kommentar||''),ks:String(n.ks||''),ms:String(n.ms||''),kt:+n.kt||0});});
+    const s=JSON.stringify(l);if(!tving&&s===drivLenkSist)return;drivLenkSist=s;
+    drivSi({type:'oppf:lenker',l:l.slice(0,400)});
+  }
+  // Norgeskart tegner farget ring rundt pinnen til hver aktive oppfølging (rød forfalt, grønn i dag, gul kommende) og har en egen visning
+  // «bare oppfølginger» (Christian 10.12.2026). Kartet trenger bare NÅR (t, ms), handlingen (na) og adressen – og pinnen for kort laget der.
+  let drivPlanSist='';
+  function drivPlan(tving){
+    const l=[];
+    items.forEach(function(it){if(!it||it.state==='fulgt'||!it.adresse)return;const n=it.nk&&typeof it.nk==='object'?it.nk:null,d=it.dato?+p(it.dato):0;
+      l.push({id:it.id,t:isFinite(d)&&d>0?d:0,na:String(it.nextAction||''),n:String(it.navn||'').slice(0,120),sf:/^[A-Za-z0-9]{15,18}$/.test(String(it.sfId||''))?1:0,nr:String(it.sfNr||'').replace(/\D/g,'').slice(0,12),adr:String(it.adresse).slice(0,200),k:n&&n.k?String(n.k):'',lat:n&&isFinite(+n.lat)?+n.lat:null,lon:n&&isFinite(+n.lon)?+n.lon:null});});
+    const s=JSON.stringify(l);if(!tving&&s===drivPlanSist)return;drivPlanSist=s;
+    drivSi({type:'oppf:plan',p:l.slice(0,600)});
+  }
+  function drivLenkerSnart(){if(!drivInne||!drivNk)return;clearTimeout(drivLenkT);drivLenkT=setTimeout(drivLenker,1200);}
+  if(drivInne)setInterval(function(){try{drivLenker();}catch(e){}},20000); // også etter at lista er flettet med skyen (sender bare når noe er endret)
+  function drivKomm(m){ // besøkskommentaren på pinnen er endret i kartet → samme tekst på kortet
+    const c=byId(m.id);if(!c||!c.nk||c.state==='fulgt'||adminView||typeof m.kommentar!=='string')return;
+    const t=m.kommentar.slice(0,2000);
+    c.kommentar=t;c.nk.ks=t;c.nk.ms=typeof m.ms==='string'?m.ms.slice(0,500):t;c.nk.kv=t;
+    if($('formModal').classList.contains('open')&&editId===c.id){const f=$('fKom');if(f&&document.activeElement!==f)f.value=t;}
+    save();render();
+  }
+  function drivLenkeSett(m){ // kartet har lagret kommentaren herfra → husk hva de to er like på
+    const c=byId(m.id);if(!c||!c.nk||adminView)return;
+    if(typeof m.ks==='string')c.nk.ks=m.ks.slice(0,2000);if(typeof m.ms==='string')c.nk.ms=m.ms.slice(0,500);save();
+  }
+  // Panelet i Norgeskart (build 223, Christian 12.12.2026: «Vurdere om det er bedre å ikke bli sendt over … fikse alt raskt i NK»):
+  //  · «oppf:tid {kortId,dato}» setter tidspunktet på kortet (samme hurtigvalg som i skjemaet) → «oppf:tidSatt {kortId,tekst}»
+  //  · «oppf:glod {kortId}» viser lista på riktig fane med kortet lysende gult, som når et varsel trykkes
+  //  · «oppf:sf {kortId,sfId,nr}»: kartet fant besøket i Salesforce for et kort uten lenke → «Salesforce»-knappen blir lenke
+  //  · «oppf:kontakt {kortId,telefon?,epost?}»: «Tlf» / «Mail» er skrevet på kortet til pinnen i kartet → settes på kortet her
+  //  · «oppf:status {kortId,venter}»: pinnen har fått ⏳ (venter på signatur / Ja uten gyldig salg) → «Tilbud sendt» på kortet, én gang pr. ⏳
+  function drivTid(m){
+    const c=byId(m.kortId),dato=typeof m.dato==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(m.dato)&&!isNaN(+p(m.dato))?m.dato:null;
+    if(!c||adminView||!dato){drivSi({type:'oppf:feil',id:m.id,grunn:c?'feil':'borte'});return;}
+    if($('formModal').classList.contains('open')&&editId===c.id){fDatoVal=dato;fChipSel=null;chipSync();liveCommit(true);}
+    else{if(c.dato!==dato)c.datoTs=Date.now();c.dato=dato;try{aiTrack(c,false);}catch(e){}save();render();}
+    drivSi({type:'oppf:tidSatt',id:m.id,kortId:c.id,tekst:drivNaar(c)});
+  }
+  function drivGlod(m){
+    const c=byId(m.kortId);
+    if(!c){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});return;}
+    drivKortId=null;navToItem(c);
+    applyNotifGlow({ids:[c.id],view:view,sub:sub,gsub:gjoreSub},'norgeskart');
+  }
+  function drivSf(m){
+    const c=byId(m.kortId);if(!c||adminView||!/^[A-Za-z0-9]{15,18}$/.test(String(m.sfId||''))||c.sfId===m.sfId)return;
+    c.sfId=m.sfId;const nr=String(m.nr||'').replace(/\D/g,'').slice(0,12);if(nr&&!String(c.sfNr||'').replace(/\D/g,''))c.sfNr=nr;
+    save();render();
+  }
+  function drivKontakt(m){ // «Tlf» / «Mail» skrevet på kortet til pinnen i Norgeskart → samme her (tomt = behold det som står)
+    const c=byId(m.kortId);if(!c||adminView||c.state==='fulgt')return;
+    const t=typeof m.telefon==='string'?m.telefon.trim().slice(0,40):'',ep=typeof m.epost==='string'?m.epost.replace(/\s+/g,'').slice(0,120):'';
+    if($('formModal').classList.contains('open')&&editId===c.id){if(t)$('fTel').value=t;if(ep)$('fEpost').value=ep;return;} // skjemaet står åpent: feltene byttes, og lagres når skjemaet lukkes
+    let e=false;if(t&&c.telefon!==t){c.telefon=t;e=true;}if(ep&&c.epost!==ep){c.epost=ep;e=true;}
+    if(e){save();render();}
+  }
+  function drivStatus(m){
+    const c=byId(m.kortId);if(!c||adminView||c.state==='fulgt')return;
+    if(m.venter===true){if(c.nkV===1)return;c.nkV=1;if(c.nextAction!=='waiting_reply'){applyNA(c,'waiting_reply');}save();render();}
+    else if(c.nkV){c.nkV=0;save();}
+  }
+  function drivLukk(){ // «← Kartet» i Norgeskart mens skjemaet står åpent: som et trykk utenfor skjemaet – det som står der lagres
+    if(!$('formModal').classList.contains('open'))return;
+    drivKortId=null; // kartet har alt tatt rammen bort – ingen «ferdig» trengs
+    const navn=$('fNavn').value.trim(),adr=$('fAdr').value.trim();
+    if(!editId&&!navn&&!adr){pendingCardImg=null;formFromPaste=false;closeForm();render();}
+    else doSave();
+  }
+  function drivListe(){
+    drivKortId=null;tilLista();
+    if(sbUser&&!adminView&&cloudState!=='syncing'){clearTimeout(cloudPushTimer);cloudReconcile();} // lista skal være fersk når den vises
+  }
+  async function drivKort(m){
+    if(drivOpptatt)return;drivOpptatt=true;
+    const stille=!!(m&&m.stille===true); // Norgeskart: ingenting vises, svaret er «oppf:lagret» / «oppf:feil»
+    try{
+      const d=(m&&m.data&&typeof m.data==='object')?m.data:{};
+      const S=function(v){return typeof v==='string'?v.trim():'';};
+      drivSi({type:'oppf:mottatt',id:m.id});
+      if(stille&&!sbUser){drivSi({type:'oppf:feil',id:m.id,grunn:'innlogging'});return;}
+      drivKortId=null; // forrige DrivApp-kort kan stå åpent ennå (selgeren gikk tilbake med «← Kartet»): å lukke det skal ikke sende selgeren ut av panelet
+      tilLista();
+      if(adminView){try{await adminExitView();}catch(e){}} // admin sto i en selgers liste → kortet skal i egen liste
+      const fersk=stille?drivSynk():null; // hent lista fra skyen mens AI-en leser
+      // kartbildet → kortets bilde (samme komprimering som et innlimt skjermbilde)
+      let kort=null;
+      if(typeof Blob!=='undefined'&&m.bilde instanceof Blob&&/^image\//.test(m.bilde.type||'')){
+        try{const durl=await blobToDataURL(m.bilde);kort=await new Promise(function(ok){compress(durl,function(k){ok(k);});});}catch(e){kort=null;}}
+      // de blå tekstene over pinnen, ovenfra og ned: DrivApp-notatet, så besøkskommentaren
+      let notat=[S(d.notat),S(d.besokskommentar)].filter(Boolean).join('\n');
+      const lead=d.kilde==='drivapp-lead'||d.lead===true,leadDel=lead?drivLeadDel(notat):null; // Leads-pin: navn og alder tas ut av notatet (d.lead: 🔹 lead-pin i Norgeskart)
+      if(leadDel)notat=leadDel.rest;
+      let les=null,feil=null,maal=null;
+      if(notat&&aiKey){ // uten AI-nøkkel (ikke innlogget) finnes det ingen AI å spørre: skjemaet åpner uten tidspunkt
+        if(!stille){
+        const pv=$('pzPrev');if(kort){pv.src=kort;pv.style.display='';}else{pv.src='';pv.style.display='none';}
+        $('pzOverlay').style.display='none';$('pzEdit').style.display='none';showUpload(false);
+        setAiStatus('Leser notatet …','busy');$('pasteModal').classList.add('open');}
+        const t0=Date.now();let forsok=0;
+        for(let i=0;i<(stille?1:2)&&!les;i++){forsok=i+1; // stille (Norgeskart): ett forsøk på 15 s – ellers åpnes skjemaet, så selgeren ikke venter på en stripe
+          try{les=await withTimeout(drivLes(notat),stille?15000:30000);}
+          catch(e){feil=e;console.warn('DrivApp-notat '+(i+1)+'/2:',e&&e.message);if(aiErrPermanent(e))break;if(i<1)await sleep(1500);}}
+        const avbrutt=!stille&&!$('pasteModal').classList.contains('open'); // selgeren trykket utenfor mens AI-en leste → avbryt, som ved innliming
+        if(!stille)closePaste();
+        if(avbrutt){drivSi({type:'oppf:ferdig'});return;}
+        if(les){const u=les.usage||{},ms=Date.now()-t0;
+          maal={komp:null,vent:null,ai:ms,total:ms,forsok:forsok,prosa:Math.max(0,les.tekst.indexOf('{')),tegn:les.tekst.length,kald:false,kb:0,px:0,
+            tok:{inn:u.input_tokens||0,ut:u.output_tokens||0,cache:u.cache_read_input_tokens||0,cacheSkriv:u.cache_creation_input_tokens||0}};}
+        else logEvent('ai','drivapp: '+aiErrText(feil));
+      }
+      // AI-ens tolkning av notatet (handling + dato) + de eksakte opplysningene fra DrivApp, gjennom de samme reglene som ellers
+      const j=Object.assign({},les?les.j:{kanal:'',lovetMail:false,nextAction:'',dato:null,datoGrunn:'',eksaktDato:false},{
+        navn:(leadDel&&leadDel.navn)||S(d.navn),alder:(leadDel&&leadDel.alder)||((typeof d.alder==='number'&&d.alder>=15&&d.alder<=110)?Math.round(d.alder):drivAlder(d.fodselsdato)),telefon:S(d.telefon),sfNr:S(d.besoksnummer), // Norgeskart sender alderen som tall (har aldri fødselsdato)
+        adresse:S(d.adresse&&d.adresse.tekst),salgsrundeLinje:S(d.salgsrunde),salgsrunde:'',status:'',
+        infra:S(d.infrastruktur),produkter:S(d.produkter),kommentar:notat,hastighet:'',pinNavn:'',pinAlder:null,pinMatch:true});
+      if(d.venterPaaSignatur===true||/waiting for (manual )?signature/i.test(S(d.status)))j.nextAction='waiting_reply'; // samme regel som i instruksen: ⏳ på pinnen / «Waiting for signature» = Tilbud sendt
+      const o=parseAiJson(JSON.stringify(j));
+      o.pinMatch=true;if(maal)o.maal=maal;
+      if(!o.status&&['HP','HC','Vula','MOB'].indexOf(S(d.type))>=0)o.status=S(d.type); // Norgeskart vet typen selv (📱 i kartet = MOB). Roll fra salgsrunde-linja vinner som ellers
+      {const pn=d.pin&&typeof d.pin==='object'?d.pin:null; // pinnen i Norgeskart → «Vis i Norgeskart», og kommentaren holdes lik begge steder
+        if(pn&&typeof pn.k==='string'&&pn.k&&pn.k.length<=300&&typeof pn.kid==='string'&&pn.kid.length<=120&&isFinite(+pn.lat)&&isFinite(+pn.lon))
+          o.nk={kid:pn.kid,k:pn.k,lat:+pn.lat,lon:+pn.lon,ms:S(d.kommKart).slice(0,500)};
+        if(/^[A-Za-z0-9]{15,18}$/.test(S(d.sfId)))o.sfId=S(d.sfId);}
+      if(S(d.epost))o.epost=S(d.epost).replace(/\s+/g,'').slice(0,120); // «Mail»-feltet på kortet i Norgeskart (12.12.2026)
+      if(stille){
+        o.kilde='norgeskart';
+        await fersk; // lista er hentet fra skyen før kortet legges til
+        const na=o.nextAction||(o.lovetMail?'send_offer':'');
+        const panel=m.panel===true; // Norgeskart fra build 223 (Christian 12.12.2026: «Vurdere om det er bedre å ikke bli sendt over … svært lite friksjon»): kortet lagres ALLTID uten å vise noe – mangler tidspunktet, velger selgeren det i panelet i kartet
+        if(panel||o.dato||(na&&NA_KEYS.includes(na))){ // tidspunkt eller handling funnet → lagre uten å vise noe
+          pendingCardImg=kort;
+          const card=lagKortFraAI(o);
+          drivBildeTil(m.id,card.id);
+          const synket=await drivSynk();
+          drivSi({type:'oppf:lagret',id:m.id,kortId:card.id,tekst:drivNaar(card),synket:synket,utenTid:!card.dato&&!(na&&NA_KEYS.includes(na))});
+          return;}
+      }
+      pendingCardImg=kort;
+      openFormFromAI(o);
+      drivKortId=editId;
+      if(stille){drivBildeTil(m.id,editId);drivSi({type:'oppf:lagret',id:m.id,kortId:editId,tekst:'',apnet:true});} // ingenting å gå etter → selgeren setter tidspunkt i skjemaet (kartet viser rammen)
+      else{const c=byId(editId);if(c&&c.ai){c.ai.kilde=lead?'drivapp-lead':'drivapp';save();}} // læringen kan skille DrivApp-kort fra innlimte skjermbilder
+      if(!stille&&notat&&!les&&!o.dato)toast('Fikk ikke lest notatet – sett tidspunkt selv'); // reglene i appen fant heller ikke noe tidspunkt i notatet
+    }catch(e){console.warn('DrivApp-kort feilet:',e&&e.message);logEvent('js','drivapp-kort: '+((e&&e.message)||e));try{closePaste();}catch(x){}
+      if(stille)drivSi({type:'oppf:feil',id:m&&m.id,grunn:'feil'});else toast('Fikk ikke laget oppfølgingen – prøv igjen');}
+    finally{drivOpptatt=false;}
+  }
+  if(drivInne)window.addEventListener('message',function(e){
+    if(e.source!==window.parent||!drivOriginOk(e.origin))return;
+    const m=e.data;if(!m||typeof m!=='object')return;
+    drivOrigin=e.origin;
+    if(m.type==='oppf:hei'){if(m.fra==='norgeskart')drivNkPaa();if(drivKlar){drivMeldKlar();try{cloudWake();}catch(x){}}} // kartet kom fram igjen → vekk også synken
+    else if(m.type==='oppf:innlogging'){if(drivKlar)drivLoggInn(m.token_hash);}
+    else if(m.type==='oppf:kort'){if(drivKlar)drivTaImot(m);}
+    else if(m.type==='oppf:bilde'){if(drivKlar)drivBilde(m);}
+    else if(m.type==='oppf:apne'){if(drivKlar)drivApne(m);}
+    else if(m.type==='oppf:liste'){if(drivKlar)drivListe();}
+    else if(m.type==='oppf:lukk'){if(drivKlar)drivLukk();}
+    else if(m.type==='oppf:person'){if(drivKlar&&sbUser)drivPerson(m);}
+    else if(m.type==='oppf:komm'){if(drivKlar&&sbUser)drivKomm(m);}
+    else if(m.type==='oppf:lenke'){if(drivKlar&&sbUser)drivLenkeSett(m);}
+    else if(m.type==='oppf:tid'){if(drivKlar&&sbUser)drivTid(m);}
+    else if(m.type==='oppf:glod'){if(drivKlar&&sbUser)drivGlod(m);}
+    else if(m.type==='oppf:sf'){if(drivKlar&&sbUser)drivSf(m);}
+    else if(m.type==='oppf:status'){if(drivKlar&&sbUser)drivStatus(m);}
+    else if(m.type==='oppf:kontakt'){if(drivKlar&&sbUser)drivKontakt(m);}
+  });
+
+  {const b=$('btnNkTilbake');if(b)b.addEventListener('click',function(){drivSi({type:'oppf:tilbake'});});}
 
   // ---------- KART: alle oppfølginger på kart (Christian 09.11.2026) ----------
   // Leaflet (cdnjs) lastes først når kartet åpnes — koster ingenting ved appstart. Fliser fra Kartverket (gråtone, snudd mørk med CSS-filter).
@@ -4300,6 +4635,7 @@
     kartWatch=navigator.geolocation.watchPosition(vis,feil,{enableHighAccuracy:true,maximumAge:5000,timeout:15000});
   }
   async function kartOpen(){
+    if(drivNk)return; // i Norgeskart finnes ikke appens eget kart (Christian 12.12.2026)
     kartOpenFlag=true;kartOpenedAt=Date.now();kartUserMoved=false;kartFirstFit=true;kartSig='';kartNett=false;kartUtenOpen=false;
     kartFilt='rundt';kartFiltSync();kartLegendSync(); // starter alltid på «± 1 dag»
     $('kartModal').classList.add('open');$('kartMsg').style.display='';$('kartMsg').textContent='Laster kart …';kartStatus();
@@ -4373,6 +4709,7 @@
     warmupAI(); // varm opp AI-kanalen ved appstart (kaldstart gir SyntaxError)
     wireCloudUI();wireProfileUI();cloudInit(); // sky-synk: kobler UI + starter (no-op hvis ikke konfigurert)
     if('serviceWorker' in navigator)ensureSwReg(); // offline-skall: sw.js cacher selve siden så appen åpner uten dekning
+    drivMeldKlar(); // vist i DrivApp-kartet → klar til å ta imot kort
   })();
 
   // Testadressen (…/oppfolginger-test/, bare Christian): liten «TEST»-lapp nede til venstre, så test-appen ikke forveksles med den ekte. Vises aldri hos selgerne.
@@ -4395,6 +4732,7 @@
     let checking=false,skjultFra=document.hidden?Date.now():0,sistLiv=Date.now(),nedeT=null;
     function busy(){ // ikke last på nytt midt i noe (skjema, redigering, skriving, varsel-glød)
       if(Date.now()<glodOpptatt)return true; // et varsel-trykk viser fram et kort akkurat nå
+      try{if(drivOpptatt||drivKo.length||drivLoggerInn)return true;}catch(e){} // i ramme (Norgeskart/DrivApp): et kort er underveis eller innloggingen pågår → omlasting nå ville mistet trykket
       if(document.querySelector('.modal.open'))return true;
       if(document.querySelector('.opf-note.editing'))return true;
       const ae=document.activeElement;

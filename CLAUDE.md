@@ -33,6 +33,14 @@ Eier: Christian (norsk dørselger, ikke utvikler). **Svar alltid på norsk.**
 - **Claude Code (terminal)** gjør de faktiske kodeendringene.
 - **ChatGPT** brukes som planlegger / kvalitetssikrer / prompt-hjelper — **ikke** som direkte terminalaktør.
 
+## Testadresse (fra 14.11.2026)
+- **https://christian-rasch.github.io/oppfolginger-test/** — bare Christian bruker den. Liten «TEST»-lapp nede til venstre.
+- Christian sier **«test»** (eller «legg på test») → kjør `sh .claude/test-ut.sh`. Skriptet legger arbeidskopien
+  (`index.html`, `sw.js`, ikon) ut på testadressen. **Ingen commit**, `main` og selgernes versjon røres ikke.
+- **«push»** betyr som før: commit + push til `main` = ut til alle selgere.
+- Test-appen bruker samme innlogging og samme ekte liste som den vanlige appen.
+- Repoet `christian-rasch/oppfolginger-test` fylles bare av skriptet — aldri rediger der.
+
 ## QA etter endring
 - **Syntakssjekk** av JS er obligatorisk. `node` er ikke alltid tilgjengelig; bruk da JavaScriptCore:
   trekk ut script-blokk nr. 2 → `osascript -l JavaScript` med `new Function(src)` (fanger `SyntaxError` uten å kjøre koden).
