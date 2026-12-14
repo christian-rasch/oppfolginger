@@ -143,12 +143,24 @@ N('«etter kl18» AI i dag 18, nå 18:03 → i dag 19:00',{dato:'2026-11-04T18:0
 N('«etter kl18» AI i dag 18, nå 18:45 → i dag 19:00',{dato:'2026-11-04T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T18:45','2026-11-04T19:00');
 N('«etter kl18» AI i dag 18, nå 19:10 (over en time) → i morgen 18:00',{dato:'2026-11-04T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T19:10','2026-11-05T18:00');
 N('«etter kl18» AI i morgen 18, nå 18:03 → i dag 19:00',{dato:'2026-11-05T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T18:03','2026-11-04T19:00');
-N('«etter kl18» AI i morgen 18, nå 17:30 (ikke passert) → urørt',{dato:'2026-11-05T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T17:30','2026-11-05T18:00');
+N('«etter kl18» AI i morgen 18, nå 17:30 (ikke passert) → i dag 18:00 (vakt 02.12: bare klokkeslett, ikke passert = i dag)',{dato:'2026-11-05T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T17:30','2026-11-04T18:00');
 N('«etter kl 18» AI tom, nå 18:03 → i dag 19:00',{dato:null},'Kom tilbake etter kl 18','2026-11-04T18:03','2026-11-04T19:00');
 N('«etter 19» AI i dag 19, nå 19:30 → i dag 20:00',{dato:'2026-11-04T19:00',eksaktDato:false},'ring etter 19','2026-11-04T19:30','2026-11-04T20:00');
 N('«Kom innom 16.20» uten «etter», nå 16:40 → i morgen (som før)',{dato:'2026-10-14T16:20',eksaktDato:false},'Kom innom 16.20','2026-10-14T16:40','2026-10-15T16:20');
 N('«etter kl 22» nå 23:05 (for sent paa kvelden) → i morgen 22:00',{dato:'2026-11-04T22:00',eksaktDato:false},'Kom etter kl 22','2026-11-04T23:05','2026-11-05T22:00');
 N('«Kontakt mandag etter kl 18» ukedag, nå mandag 18:03 → neste mandag (ukedagsregel, ikke rørt)',{dato:'2026-11-09T18:00',eksaktDato:false},'Kontakt mandag etter kl 18','2026-11-09T18:03','2026-11-16T18:00');
+// --- 02.12.2026: «etter X» MED dag i notatet («imrg», ukedag) → etter-regelen gjelder ikke (Joshua «Etter 16:00 imrg» kl 16:27 havnet i dag 17:00) ---
+N('«Etter 16:00 imrg» AI i morgen 16, nå 16:27 → i morgen 16:00 (urørt)',{dato:'2026-12-02T16:00',eksaktDato:false},'Etter 16:00 imrg','2026-12-01T16:27','2026-12-02T16:00');
+N('«etter kl 18 i morgen» AI i morgen 18, nå 18:10 → i morgen 18:00 (urørt)',{dato:'2026-11-05T18:00',eksaktDato:false},'Ring etter kl 18 i morgen','2026-11-04T18:10','2026-11-05T18:00');
+N('«etter kl18» uten dag, AI i morgen 18, nå 18:03 → fortsatt i dag 19:00',{dato:'2026-11-05T18:00',eksaktDato:false},'Kom tilbake etter kl18','2026-11-04T18:03','2026-11-04T19:00');
+// --- 02.12.2026: bare klokkeslett, ikke passert, men AI satte i morgen → i dag (Hans Petter «1800» kl 15:44 ble 26.11) ---
+N('«1800» kl 15:44, AI i morgen 18 → i dag 18:00',{dato:'2026-11-26T18:00',eksaktDato:false},'1800','2026-11-25T15:44','2026-11-25T18:00');
+N('«Klokken 1430» kl 13:28, AI i morgen → i dag 14:30',{dato:'2026-11-20T14:30',eksaktDato:false},'Klokken 1430','2026-11-19T13:28','2026-11-19T14:30');
+N('«Komme tilbake 14:00» kl 15:45 (passert), AI i morgen → urørt',{dato:'2026-11-19T14:00',eksaktDato:false},'Komme tilbake 14:00','2026-11-18T15:45','2026-11-19T14:00');
+N('«Ring neste uke 1400» søndag, AI mandag 14 → urørt',{dato:'2026-11-23T14:00',eksaktDato:false},'Ring neste uke 1400','2026-11-22T10:00','2026-11-23T14:00');
+N('«Ringe 1100 i morgen» kl 21:16 → urørt',{dato:'2026-11-18T11:00',eksaktDato:false},'Ringe 1100 i morgen','2026-11-17T21:16','2026-11-18T11:00');
+N('«1700 lørdag» fredag, AI lørdag → urørt',{dato:'2026-11-21T17:00',eksaktDato:false},'1700 lørdag','2026-11-20T10:00','2026-11-21T17:00');
+N('«en annen dag kl 17» kl 10, AI i morgen 17 → urørt',{dato:'2026-11-11T17:00',eksaktDato:false},'Komme tilbake en annen dag kl 17','2026-11-10T10:00','2026-11-11T17:00');
 // --- 09.11.2026: «komme tilbake en annen dag»/«en annen gang» = om 2 VIRKEDAGER kl 15 (Christian; justert fra skyjobbens PR #2 «i morgen 12»). Joshua skrev det to ganger ---
 N('«Komme tilbake en annen dag» tor 20:49, AI tom → mandag 15:00',{dato:null},'Telia Komme tilbake en annen dag','2026-11-05T20:49','2026-11-09T15:00');
 N('«en annen dag», AI i morgen 12 → mandag 15:00',{dato:'2026-11-06T12:00',eksaktDato:false},'Telia Komme tilbake en annen dag','2026-11-05T20:49','2026-11-09T15:00');
