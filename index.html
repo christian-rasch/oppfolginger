@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0a0c16">
 <meta name="apple-mobile-web-app-title" content="Oppfølginger">
-<meta name="app-build" content="2026-12-12-223">
+<meta name="app-build" content="2026-12-14-224">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>Oppfølginger</title>
@@ -4178,7 +4178,7 @@
   }
   async function drivApne(m){
     drivKortId=null;tilLista(); // lukker det som står åpent (uten å melde «ferdig» for et gammelt kort)
-    if(adminView){try{await adminExitView();}catch(e){}}
+    if(adminView&&!drivSomE){try{await adminExitView();}catch(e){}} // «Se kart som»: kortet åpnes i selgerens liste (kun visning)
     const c=byId(m.kortId);
     if(!c){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});return;}
     openForm(c);drivKortId=c.id; // lukkes skjemaet → «oppf:ferdig» → kartet tar rammen bort
@@ -4197,7 +4197,9 @@
   // som står på pinnen og med teksten de to sist var like på (ks her, ms i kartet), og sender tilbake «oppf:komm» (kartet er endret) eller
   // «oppf:lenke» (kartet har tatt imot endringen herfra). Endret begge steder: den som ble endret sist, vinner (kt her, tiden på notatet der).
   function drivLenker(tving){
-    if(!drivInne||!drivNk||!drivKlar||!sbUser||adminView)return;
+    if(!drivInne||!drivNk||!drivKlar||!sbUser)return;
+    if(drivSomE){if(drivSomAktiv())try{drivPlan(tving);}catch(e){}return;} // «Se kart som»: bare selgerens liste til gløden, aldri lenker (og aldri admins egen liste)
+    if(adminView)return;
     try{drivPlan(tving);}catch(e){}
     const l=[];
     items.forEach(function(it){const n=it&&it.nk;if(!n||typeof n!=='object'||!n.k||it.state==='fulgt')return; // ferdige kort følger ikke lenger pinnen
@@ -4350,11 +4352,39 @@
       if(stille)drivSi({type:'oppf:feil',id:m&&m.id,grunn:'feil'});else toast('Fikk ikke laget oppfølgingen – prøv igjen');}
     finally{drivOpptatt=false;}
   }
+  // «Se kart som» i Norgeskart (build 224, Christian 14.12.2026: «slik at jeg også ser hans oppfølginger når jeg trykker på knappen»):
+  // kartet ber om selgerens liste med «oppf:som» {email}. Bare admin; appen går inn i den vanlige admin-visningen (kun visning) og svarer
+  // «oppf:som» {ok, email} FØR selgerens liste («oppf:plan») sendes. Etter dette skrives ingenting herfra (DRIV_SKRIV), og admins egen
+  // liste sendes aldri til kartet (drivLenker). Tom e-post = tilbake til egen liste.
+  var drivSomE=''; // var: drivLenker kan kalles før denne linjen er kjørt
+  const DRIV_SKRIV=/^oppf:(kort|bilde|person|komm|lenke|tid|glod|sf|status|kontakt)$/;
+  function drivSomAktiv(){return !!(drivSomE&&adminView&&String(adminView.email||'').toLowerCase()===drivSomE);}
+  async function drivSom(m){
+    const e=String(m.email||'').trim().toLowerCase().slice(0,160);
+    const svar=function(ok,grunn){drivSi({type:'oppf:som',ok:ok,email:e,grunn:grunn||''});};
+    if(!e){drivSomE='';if(adminView){try{await adminExitView();}catch(x){}}return;}
+    if(!isAdmin()){svar(false,'admin');return;}
+    drivSomE=e;
+    if(drivSomAktiv()){svar(true);drivPlanSist='';drivPlan(true);return;}
+    const c=getSupabaseClient();if(!c){svar(false,'feil');return;}
+    let rad=null;
+    try{const r=await c.from(CLOUD_SYNC_CONFIG.table).select('user_id,email');if(r.error)throw r.error;
+      rad=(r.data||[]).find(function(x){return String(x.email||'').trim().toLowerCase()===e;})||null;}
+    catch(x){svar(false,'feil');return;}
+    if(drivSomE!==e)return; // kartet har bedt om en annen selger i mellomtiden
+    if(!rad){svar(false,'konto');return;}
+    await adminEnterView(rad.user_id,String(rad.email||e));
+    if(drivSomE!==e)return;
+    if(!drivSomAktiv()){svar(false,'feil');return;}
+    svar(true);drivPlanSist='';drivPlan(true);
+  }
   if(drivInne)window.addEventListener('message',function(e){
     if(e.source!==window.parent||!drivOriginOk(e.origin))return;
     const m=e.data;if(!m||typeof m!=='object')return;
     drivOrigin=e.origin;
-    if(m.type==='oppf:hei'){if(m.fra==='norgeskart')drivNkPaa();if(drivKlar){drivMeldKlar();try{cloudWake();}catch(x){}}} // kartet kom fram igjen → vekk også synken
+    if(drivSomE&&DRIV_SKRIV.test(String(m.type||'')))return; // «Se kart som» er bare lesing: kartet sender ikke dette der, og det tas aldri imot
+    if(m.type==='oppf:som'){if(drivKlar&&sbUser)drivSom(m);}
+    else if(m.type==='oppf:hei'){if(m.fra==='norgeskart')drivNkPaa();if(drivKlar){drivMeldKlar();try{cloudWake();}catch(x){}}} // kartet kom fram igjen → vekk også synken
     else if(m.type==='oppf:innlogging'){if(drivKlar)drivLoggInn(m.token_hash);}
     else if(m.type==='oppf:kort'){if(drivKlar)drivTaImot(m);}
     else if(m.type==='oppf:bilde'){if(drivKlar)drivBilde(m);}
