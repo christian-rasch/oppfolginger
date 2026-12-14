@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#0a0c16">
 <meta name="apple-mobile-web-app-title" content="Oppfølginger">
-<meta name="app-build" content="2026-12-14-224">
+<meta name="app-build" content="2026-12-14-225">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>Oppfølginger</title>
@@ -4053,7 +4053,7 @@
     if(pendingCardImg){card.hasImg=true;setCardImg(card.id,pendingCardImg);} // full kvalitet ≤1400px, lokalt
     pendingCardImg=null;formFromPaste=false;
     if(o.kilde)card.ai.kilde=o.kilde; // hvor kortet kom fra (Norgeskart) → læringen kan skille det fra innlimte skjermbilder
-    if(o.nk){const kt=String(card.kommentar||'');card.nk={kid:o.nk.kid,k:o.nk.k,lat:o.nk.lat,lon:o.nk.lon,ks:kt,ms:o.nk.ms,kv:kt,kt:0};} // pinnen i Norgeskart: ks / ms = teksten her / i kartet da de sist var like
+    if(o.nk){const kt=String(card.kommentar||'');card.nk={kid:o.nk.kid,k:o.nk.k,lat:o.nk.lat,lon:o.nk.lon,ks:kt,ms:o.nk.ms,kv:kt,kt:0,lt:String(o.nk.ms||'')};} // lt = teksten i kartets felt da tidspunktet sist ble lest (build 225: «🔄 Oppdater» i kartet vises når feltet er endret etter det) // pinnen i Norgeskart: ks / ms = teksten her / i kartet da de sist var like
     if(o.sfId)card.sfId=o.sfId;
     if(o.epost)card.epost=o.epost;
     items.push(card);save();render();
@@ -4203,7 +4203,7 @@
     try{drivPlan(tving);}catch(e){}
     const l=[];
     items.forEach(function(it){const n=it&&it.nk;if(!n||typeof n!=='object'||!n.k||it.state==='fulgt')return; // ferdige kort følger ikke lenger pinnen
-      l.push({id:it.id,kid:String(n.kid||''),k:String(n.k),lat:+n.lat,lon:+n.lon,komm:String(it.kommentar||''),ks:String(n.ks||''),ms:String(n.ms||''),kt:+n.kt||0});});
+      l.push({id:it.id,kid:String(n.kid||''),k:String(n.k),lat:+n.lat,lon:+n.lon,komm:String(it.kommentar||''),ks:String(n.ks||''),ms:String(n.ms||''),kt:+n.kt||0,lt:typeof n.lt==='string'?n.lt.slice(0,500):null});});
     const s=JSON.stringify(l);if(!tving&&s===drivLenkSist)return;drivLenkSist=s;
     drivSi({type:'oppf:lenker',l:l.slice(0,400)});
   }
@@ -4265,6 +4265,69 @@
     const c=byId(m.kortId);if(!c||adminView||c.state==='fulgt')return;
     if(m.venter===true){if(c.nkV===1)return;c.nkV=1;if(c.nextAction!=='waiting_reply'){applyNA(c,'waiting_reply');}save();render();}
     else if(c.nkV){c.nkV=0;save();}
+  }
+  // Norgeskart build 225 (Christian 14.12.2026: «nå virker det som at den lager en helt ny oppføling, og ikke oppdaterer tidspunktet på den
+  // ekstistereden … noe mer i gaten av 🔄» og «en enkel knapp her for å slette oppfølging»):
+  //  · «oppf:oppdater {id,kortId,data}»: kommentaren på pinnen er endret → den leses på nytt (AI-en + reglene, som da kortet ble laget), og
+  //    tidspunkt / handling settes på DET SAMME kortet (ikke et nytt). Finner lesingen ikke noe tidspunkt, står det gamle. Svarte ikke
+  //    AI-en, og reglene fant ingenting, er svaret «oppf:feil {grunn:'ai'}» og ingenting er endret.
+  //    Svar: «oppf:oppdatert {id,kortId,tekst,endret,utenTid}». Navn, alder, bilde og type røres ikke.
+  //  · «oppf:slett {id,kortId}» = «Slett» på kortet (arkivert, slettes helt etter 48 t som ellers) → «oppf:slettet»;
+  //    «oppf:angre {id,kortId}» henter det tilbake → «oppf:angret». Angre-knappen tegner kartet selv (meldingen her synes ikke i rammen).
+  let drivOppdGaar=false;
+  async function drivOppdater(m){
+    const borte=function(){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});};
+    const c0=byId(m.kortId);
+    if(!c0||adminView||c0.state==='fulgt'){borte();return;}
+    if(drivOppdGaar||drivOpptatt){drivSi({type:'oppf:feil',id:m.id,grunn:'opptatt'});return;}
+    drivOppdGaar=true;
+    try{
+      const d=(m.data&&typeof m.data==='object')?m.data:{},S=function(v){return typeof v==='string'?v.trim():'';};
+      let notat=[S(d.notat),S(d.besokskommentar)].filter(Boolean).join('\n').slice(0,2000);
+      if(d.lead===true){const ld=drivLeadDel(notat);if(ld)notat=ld.rest;}
+      if($('formModal').classList.contains('open')&&editId===c0.id){drivKortId=null;tilLista();} // skjemaet sto åpent på kortet i den skjulte rammen: lukkes (det som sto der er lagret fortløpende)
+      const fersk=drivSynk(); // lista hentes fra skyen mens AI-en leser (rammen har sin egen kopi)
+      let les=null;
+      if(notat&&aiKey){try{les=await withTimeout(drivLes(notat),15000);}catch(e){logEvent('ai','norgeskart-oppdater: '+aiErrText(e));}}
+      const j=Object.assign({},les?les.j:{kanal:'',lovetMail:false,nextAction:'',dato:null,datoGrunn:'',eksaktDato:false},{
+        navn:'',alder:null,telefon:'',sfNr:'',adresse:'',salgsrundeLinje:'',salgsrunde:'',status:'',infra:'',produkter:'',kommentar:notat,hastighet:'',pinNavn:'',pinAlder:null,pinMatch:true});
+      const o=parseAiJson(JSON.stringify(j)); // (⏳ på pinnen settes ikke her: «oppf:status» gjør det, én gang pr. ⏳ – ellers ville hver oppdatering slått handlingen tilbake)
+      await fersk;
+      const c=byId(m.kortId); // kortet kan være slettet (her eller i skyen) mens AI-en leste
+      if(!c||adminView||c.state==='fulgt'){borte();return;}
+      const na=o.nextAction||(o.lovetMail?'send_offer':''),naOk=!!na&&NA_KEYS.includes(na);let endret=false;
+      if(!les&&notat&&!o.dato&&!naOk){drivSi({type:'oppf:feil',id:m.id,grunn:'ai'});return;} // AI-en svarte ikke (eller finnes ikke her), og reglene fant ingenting: IKKE «lest» – kartet lar «🔄 Oppdater» stå, så selgeren kan prøve igjen
+      if(o.dato&&o.dato!==c.dato){c.dato=o.dato;c.datoTs=Date.now();endret=true;}
+      if(naOk&&c.nextAction!==na){ // samme stempler som når handlingen velges på kortet (setAction)
+        if(na==='send_offer')c.offerSince=Date.now();
+        c.nextAction=na;
+        if(na==='waiting_reply'){if(!c.waitingSince)c.waitingSince=Date.now();}else c.waitingSince=null;
+        endret=true;}
+      const kt=String(o.kommentar||''),kk=S(d.kommKart).slice(0,500);
+      if(kt){c.kommentar=kt;
+        if(c.nk&&typeof c.nk==='object'){c.nk.ks=kt;c.nk.ms=kk;c.nk.kv=kt;c.nk.lt=kk;}} // de to er like nå, og lt = teksten tidspunktet er lest fra
+      if(c.ai&&(o.dato||naOk)){ // en ny lesing av en ny tekst: læringen skal ikke telle dette som at selgeren rettet den første
+        Object.assign(c.ai,{dato:o.dato||null,raw:o.datoRaw||null,fallback:!!o.datoFallback,eksakt:!!o.eksaktDato,grunn:o.datoGrunn||'',kommentar:kt,nextAction:naOk?na:'',tidLaert:o.datoTidLaert||null,tidFraNotat:!!o.datoTidFraNotat,aarFikset:!!o.datoAarFikset,ts:Date.now(),omlest:(+c.ai.omlest||0)+1});
+        delete c.ai.endret;delete c.ai.iSkjema;delete c.ai.nyDato;delete c.ai.endretSist;}
+      {const tn=tlfFraNotat(kt);if(tn&&!S(d.tlfKart)&&tn.replace(/\D/g,'').slice(-8)!==String(c.telefon||'').replace(/\D/g,'').slice(-8))c.telefon=tn;} // nummer skrevet i notatet vinner (som ved nytt kort) – men ikke over «Tlf» på kortet i kartet
+      save();render();
+      drivSi({type:'oppf:oppdatert',id:m.id,kortId:c.id,tekst:drivNaar(c),endret:endret,utenTid:!c.dato&&!NA_KEYS.includes(c.nextAction)});
+      try{drivLenker(true);}catch(e){}
+      drivSynk();
+    }catch(e){console.warn('Norgeskart-oppdatering feilet:',e&&e.message);logEvent('js','norgeskart-oppdater: '+((e&&e.message)||e));drivSi({type:'oppf:feil',id:m.id,grunn:'feil'});}
+    finally{drivOppdGaar=false;}
+  }
+  function drivSlett(m,angre){
+    const c=byId(m.kortId);
+    if(!c||adminView){drivSi({type:'oppf:feil',id:m.id,grunn:'borte'});return;}
+    if(angre){if(c.state==='fulgt'){c.state='aktiv';c.avgjort=null;}}
+    else if(c.state!=='fulgt'){
+      if($('formModal').classList.contains('open')&&editId===c.id){drivKortId=null;tilLista();}
+      c.state='fulgt';c.avgjort=Date.now();} // som «Slett» på kortet (fullfor): arkivert, slettes helt etter 48 t
+    save();render();
+    drivSi({type:angre?'oppf:angret':'oppf:slettet',id:m.id,kortId:c.id});
+    try{drivLenker(true);}catch(e){}
+    drivSynk();
   }
   function drivLukk(){ // «← Kartet» i Norgeskart mens skjemaet står åpent: som et trykk utenfor skjemaet – det som står der lagres
     if(!$('formModal').classList.contains('open'))return;
@@ -4357,7 +4420,7 @@
   // «oppf:som» {ok, email} FØR selgerens liste («oppf:plan») sendes. Etter dette skrives ingenting herfra (DRIV_SKRIV), og admins egen
   // liste sendes aldri til kartet (drivLenker). Tom e-post = tilbake til egen liste.
   var drivSomE=''; // var: drivLenker kan kalles før denne linjen er kjørt
-  const DRIV_SKRIV=/^oppf:(kort|bilde|person|komm|lenke|tid|glod|sf|status|kontakt)$/;
+  const DRIV_SKRIV=/^oppf:(kort|bilde|person|komm|lenke|tid|glod|sf|status|kontakt|oppdater|slett|angre)$/;
   function drivSomAktiv(){return !!(drivSomE&&adminView&&String(adminView.email||'').toLowerCase()===drivSomE);}
   async function drivSom(m){
     const e=String(m.email||'').trim().toLowerCase().slice(0,160);
@@ -4399,6 +4462,9 @@
     else if(m.type==='oppf:sf'){if(drivKlar&&sbUser)drivSf(m);}
     else if(m.type==='oppf:status'){if(drivKlar&&sbUser)drivStatus(m);}
     else if(m.type==='oppf:kontakt'){if(drivKlar&&sbUser)drivKontakt(m);}
+    else if(m.type==='oppf:oppdater'){if(drivKlar&&sbUser)drivOppdater(m);}
+    else if(m.type==='oppf:slett'){if(drivKlar&&sbUser)drivSlett(m,false);}
+    else if(m.type==='oppf:angre'){if(drivKlar&&sbUser)drivSlett(m,true);}
   });
 
   {const b=$('btnNkTilbake');if(b)b.addEventListener('click',function(){drivSi({type:'oppf:tilbake'});});}
